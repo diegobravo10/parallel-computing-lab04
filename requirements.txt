@@ -1,0 +1,2 @@
+# Python 3.12.0 (64 bits) con Tcl/Tk 8.6.13.
+# El núcleo solo usa la biblioteca estándar; no hay paquetes que instalar.
