@@ -1,0 +1,8 @@
+# Guía de la práctica: material del docente, no se publica
+Guia-Desarollo.pdf
+
+__pycache__/
+*.pyc
+.venv/
+.vscode/
+.idea/
