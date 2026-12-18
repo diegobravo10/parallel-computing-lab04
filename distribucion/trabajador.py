@@ -19,6 +19,13 @@ from .simulacion import SimuladorJornada
 # Cada cuánto un trabajador sin tareas revisa si se canceló la ejecución.
 ESPERA_TAREA_S = 0.1
 
+# Cada cuántas jornadas se consulta el evento de cancelación (siempre antes de la
+# primera de cada lote). Event.is_set() toma un cerrojo compartido por todos los
+# procesos: consultarlo en cada jornada los hacía esperarse unos a otros y el
+# tiempo con 2 o más trabajadores no bajaba del secuencial. 50 jornadas son
+# unos 2-3 ms de cálculo, así que la cancelación sigue siendo inmediata.
+JORNADAS_ENTRE_CONSULTAS = 50
+
 
 class ResultadoLote(NamedTuple):
     id_trabajador: int
@@ -51,7 +58,8 @@ def ejecutar_trabajador(id_trabajador, caso, parametros, tareas, resultados, can
         while (lote := _siguiente_lote(tareas, resultados, cancelar)) is not None:
             parcial = Acumulador.vacio(caso)
             for id_dia in range(lote.inicio, lote.fin):
-                if cancelar.is_set():
+                if (id_dia - lote.inicio) % JORNADAS_ENTRE_CONSULTAS == 0 \
+                        and cancelar.is_set():
                     break
                 parcial.agregar(simulador.simular(id_dia), caso)
             dias += parcial.dias

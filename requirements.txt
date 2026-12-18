@@ -1,2 +1,4 @@
-# Python 3.12.0 (64 bits) con Tcl/Tk 8.6.13.
-# El núcleo solo usa la biblioteca estándar; no hay paquetes que instalar.
+# Python 3.12 o superior (64 bits), con Tkinter (Tcl/Tk 8.6).
+# La aplicación y las pruebas solo usan la biblioteca estándar.
+# matplotlib se usa únicamente en «python -m distribucion.analisis» para las gráficas.
+matplotlib==3.11.0

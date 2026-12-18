@@ -1,0 +1,14 @@
+{
+  "sistema_operativo": "Windows-11-10.0.26300-SP0",
+  "cpu": "13th Gen Intel(R) Core(TM) i7-13620H",
+  "nucleos_fisicos": 10,
+  "nucleos_logicos": 16,
+  "ram_gb": 15.7,
+  "python": "3.14.0 (tags/v3.14.0:ebf955d, Oct  7 2025, 10:15:03) [MSC v.1944 64 bit (AMD64)]",
+  "tcl_tk": "8.6.15",
+  "metodo_inicio": "spawn",
+  "intervalo_multiproceso_ms": 20,
+  "bloque_secuencial_s": 0.03,
+  "intervalo_secuencial_ms": 0,
+  "fecha": "2026-12-18T15:18:43"
+}

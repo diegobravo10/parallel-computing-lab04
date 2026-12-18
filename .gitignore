@@ -1,5 +1,13 @@
 # Guía de la práctica: material del docente, no se publica
 Guia-Desarollo.pdf
+415184_*.pdf
+
+# Archivos auxiliares de LaTeX del informe
+informe/*.aux
+informe/*.log
+informe/*.out
+informe/*.toc
+informe/*.synctex.gz
 
 __pycache__/
 *.pyc

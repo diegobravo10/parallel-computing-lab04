@@ -1,0 +1,686 @@
+% Informe técnico de la Práctica 04. Compilar dos veces desde la carpeta informe/:
+%   pdflatex informe.tex && pdflatex informe.tex
+\documentclass[11pt,a4paper]{article}
+\usepackage[spanish,es-tabla,es-noquoting]{babel}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath}
+\usepackage{booktabs,graphicx,xcolor,tabularx,array,caption,float,enumitem,microtype}
+\usepackage{tikz}
+\usetikzlibrary{shapes.multipart,positioning,arrows.meta,calc,fit}
+\usepackage[hidelinks]{hyperref}
+
+% ---- Completar antes de entregar ---------------------------------------------
+\newcommand{\integranteUno}{Diego Bravo}
+\newcommand{\integranteDos}{Ariel Paltán}
+\newcommand{\repositorio}{\texttt{<enlace al repositorio de GitHub>}}
+\newcommand{\commitEvaluado}{\texttt{<hash completo del commit entregado>}}
+% -----------------------------------------------------------------------------
+
+\captionsetup{font=small,labelfont=bf}
+\setlist{itemsep=2pt,topsep=4pt}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcommand{\cod}[1]{\texttt{#1}}
+
+\title{\textbf{Práctica 04: Simulación de distribución urbana mediante multiprocessing}\\[4pt]
+\large Computación Paralela — Universidad Politécnica Salesiana}
+\author{\integranteUno \quad\textbullet\quad \integranteDos\\[2pt]
+\small Docente: Ing. Gabriel Alejandro León Paredes, PhD.}
+\date{Diciembre de 2026}
+
+\begin{document}
+\maketitle
+
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\textbf{Repositorio:} & \repositorio\\
+\textbf{Commit evaluado:} & \commitEvaluado\\
+\end{tabular}
+\end{center}
+
+\section*{Resumen}
+Se desarrolló una aplicación orientada a objetos en Python que estima, mediante simulación
+Monte Carlo, la puntualidad y el costo de una operación de reparto con dos vehículos y doce
+restaurantes. La misma simulación se ejecuta en modo secuencial y en modo multiproceso
+(\cod{multiprocessing.Process}, dos \cod{Queue} y un \cod{Event}, con contexto \cod{spawn}) desde
+una interfaz gráfica en Tkinter. Con $N = 100\,000$ jornadas, el \textbf{84,84\,\%} de las
+jornadas resulta completamente puntual, por lo que la planificación \textbf{no alcanza la meta
+del 95\,\%}; el 98,67\,\% de las entregas individuales es puntual y el costo promedio es de
+USD~122,39 por día. Los tres modos producen exactamente los mismos acumuladores enteros. Con dos
+trabajadores y $N = 100\,000$ se obtiene un aceleramiento de $S = 1{,}62$ ($E = 0{,}81$); con
+$N = 10\,000$, el costo fijo de crear los procesos hace que el modo multiproceso sea más lento
+que el secuencial.
+
+% =============================================================================
+\section{Descripción del modelo}
+
+Una distribuidora ficticia de Cuenca dispone de dos vehículos que salen a las 08:00 y visitan
+seis restaurantes cada uno en un orden fijo. Todas las descargas deben terminar hasta las 12:00
+(límite inclusivo). Los datos del caso se leen de \cod{caso\_distribucion.json}; ninguna ruta,
+horario, rango o costo está escrito en el código.
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}lL@{}}
+\toprule
+Elemento & Regla \\
+\midrule
+Viajes & Minutos enteros uniformes en el rango de cada tramo (V1: 15–25 y 10–20 alternados; V2: 20–30, 15–25, 10–20, \dots). \\
+Descargas & Entero uniforme entre 10 y 20 minutos, inclusive. \\
+Incidentes & Probabilidad 0,10 por tramo; si ocurre, suma 20 minutos. Como máximo uno por tramo. \\
+Puntualidad & Entrega puntual si termina a las 12:00 o antes; retraso $=\max(0, h_\text{fin} - 12{:}00)$. La ruta continúa aunque se supere el límite. \\
+Costo diario & USD $60 \times 2$ vehículos $+\ 15 \times$ entregas tardías. \\
+\bottomrule
+\end{tabularx}
+\caption{Reglas del modelo.}
+\end{table}
+
+\paragraph{Generación de una jornada.} Cada día $d \in \{0,\dots,N-1\}$ es un escenario
+independiente con su propio generador \cod{random.Random(semilla + d)}. Se recorre V1 y luego V2;
+en cada parada se sortean, en este orden, el viaje (\cod{randint}), el incidente
+(\cod{random()} $< p$) y la descarga (\cod{randint(10, 20)}). Los tres sorteos se hacen siempre,
+incluso con $p = 0$ o $p = 1$, para que la secuencia de números no dependa de la probabilidad.
+El reloj del vehículo, en minutos desde la medianoche, acumula viaje, demora y descarga, y
+representa la hora en que termina cada entrega. No se usa \cod{sleep()}: la carga de CPU es
+solo el cálculo de los escenarios.
+
+\paragraph{Acumuladores.} Cada lote devuelve sumas enteras: días, jornadas completamente
+puntuales, entregas puntuales y tardías por ruta, minutos de retraso y costo en
+\emph{centavos}. Las sumas enteras son exactas y no dependen del orden en que llegan los lotes,
+lo que permite comparar los modos con igualdad exacta. Los indicadores se calculan al final:
+
+\begin{itemize}
+\item Entregas puntuales (\%) $= 100 \cdot \text{puntuales} / (12 \cdot \text{días})$.
+\item Jornadas completamente puntuales (\%) $= 100 \cdot \text{días con 12 puntuales} / \text{días}$.
+\item Retraso promedio por entrega $= \sum\text{retrasos} / (12 \cdot \text{días})$, con cero para las puntuales.
+\item Costo promedio diario $= \sum\text{costos} / \text{días}$.
+\end{itemize}
+Si no se completó ningún día, los indicadores se muestran como «sin datos».
+
+% =============================================================================
+\section{Diseño orientado a objetos}
+
+\begin{figure}[tbp]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  font=\scriptsize,
+  clase/.style={rectangle split, rectangle split parts=2, draw, fill=white,
+                rectangle split part fill={blue!8,white}, align=left,
+                inner sep=3pt, text width=3.7cm},
+  comp/.style={{Diamond[length=7pt,width=5pt]}-, semithick},
+  usa/.style={-{Stealth[length=5pt]}, semithick},
+  crea/.style={-{Stealth[length=5pt]}, semithick, dashed},
+  hereda/.style={-{Triangle[open,length=7pt,width=8pt]}, semithick},
+  etq/.style={font=\scriptsize\itshape, text=gray!40!black, fill=white, inner sep=1pt}
+]
+% Fila 1
+\node[clase] (caso) at (0,0) {\textbf{CasoDistribucion}\nodepart{second}horas, descargas, meta\\costos en centavos, rutas\\entregas\_por\_jornada};
+\node[clase] (sim) at (4.6,0) {\textbf{SimuladorJornada}\nodepart{second}simular(id\_dia)\\semilla + id\_dia};
+\node[clase] (jor) at (9.2,0) {\textbf{Jornada} / \textbf{Entrega}\nodepart{second}id\_dia, entregas por ruta\\cliente, hora\_fin, retraso};
+\node[clase] (ind) at (13.8,0) {\textbf{Indicadores}\nodepart{second}calcular(total, caso)\\None: «sin datos»};
+% Fila 2
+\node[clase] (ruta) at (0,-2.6) {\textbf{Ruta} / \textbf{Parada}\nodepart{second}vehiculo\_id, paradas\\cliente, origen, viaje mín/máx};
+\node[clase] (param) at (4.6,-2.6) {\textbf{ParametrosEjecucion}\nodepart{second}dias, semilla, trabajadores\\lote, probabilidad, demora\\desde\_textos()};
+\node[clase] (acu) at (9.2,-2.6) {\textbf{Acumulador}\nodepart{second}sumas enteras\\agregar(), combinar()};
+\node[clase] (res) at (13.8,-2.6) {\textbf{ResultadoEjecucion}\nodepart{second}modo, estado, segundos\\total, cumple\_meta, error};
+% Fila 3
+\node[clase] (plan) at (4.6,-5.2) {\textbf{PlanLotes} / \textbf{Lote}\nodepart{second}lote(id): [inicio, fin)};
+\node[clase] (cons) at (9.2,-5.2) {\textbf{Consolidador}\nodepart{second}registrar(id\_lote, parcial)\\verificar\_completo()};
+% Fila 4
+\node[clase, text width=4.4cm] (eje) at (9.2,-7.9) {\textbf{Ejecucion} \textit{(abstracta)}\nodepart{second}iniciar(), avanzar(), cancelar()\\cerrar(), esperar(), resultado()\\progreso, dias\_completados};
+% Fila 5
+\node[clase] (seq) at (4.6,-10.8) {\textbf{EjecucionSecuencial}\nodepart{second}bloques de 30 ms\\usa SimuladorJornada};
+\node[clase] (mp) at (9.2,-10.8) {\textbf{EjecucionMultiproceso}\nodepart{second}Process, 2 Queue, Event\\centinelas, join(), pids};
+\node[clase] (trab) at (13.8,-10.8) {\textbf{ejecutar\_trabajador}\nodepart{second}\textit{función de módulo}\\usa SimuladorJornada\\y Acumulador};
+% Fila 6
+\node[clase] (app) at (0,-13.6) {\textbf{Aplicacion} \textit{(Tkinter)}\nodepart{second}ejecutar(modo), cancelar()\\cerrar()\\ejecutar\_experimentos()};
+\node[clase] (comp) at (4.6,-13.6) {\textbf{ComparadorTiempos}\nodepart{second}registrar(resultado)\\filas(configuración)};
+\node[clase] (cor) at (9.2,-13.6) {\textbf{Corrida}\nodepart{second}dias, modo, trabajadores\\repeticion};
+\node[clase] (csv) at (13.8,-13.6) {\textbf{RegistroCSV}\nodepart{second}iniciar(), agregar(fila)};
+
+\draw[comp] (caso) -- (ruta);
+\draw[usa] (sim) -- (caso);
+\draw[usa] (sim) -- (param);
+\draw[crea] (sim) -- node[etq,above]{crea} (jor);
+\draw[usa] (acu) -- node[etq,right]{agregar} (jor);
+\draw[comp] (res) -- (ind);
+\draw[usa] (res) -- node[etq,above]{total} (acu);
+\draw[comp] (cons) -- (acu);
+\draw[usa] (cons) -- (plan);
+\draw[comp] (eje) -- (cons);
+\draw[comp] (eje.west) -| (plan.south);
+\draw[crea] (eje.east) -| node[etq,pos=0.75,right]{crea} (res.south);
+\draw[hereda] (mp) -- (eje);
+\draw[semithick] (seq.north) |- ($(mp.north)!0.5!(eje.south)$);
+\draw[crea] (mp) -- node[etq,above]{lanza} (trab);
+\draw[usa] (app.north) |- node[etq,pos=0.25,left]{avanzar() con after()} ($(eje.west)+(0,-0.6)$);
+\draw[comp] (app) -- (comp);
+\draw[usa] (app.south) -- ++(0,-0.4) -| (cor.south);
+\draw[usa] (app.south) ++(0,-0.4) -| (csv.south);
+\end{tikzpicture}}
+
+\smallskip
+{\scriptsize Rombo: composición. Flecha continua: usa. Flecha discontinua: crea. Triángulo: herencia.}
+\caption{Diagrama de clases. Arriba, configuración (\cod{configuracion.py}), simulación
+(\cod{simulacion.py}) y resultados (\cod{resultados.py}); al centro, los dos modos
+(\cod{ejecucion.py}, \cod{coordinador.py}, \cod{trabajador.py}); abajo, presentación y
+experimentos (\cod{gui.py}, \cod{presentacion.py}, \cod{experimentos.py}).}
+\label{fig:clases}
+\end{figure}
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}lLl@{}}
+\toprule
+Módulo & Responsabilidad & No conoce \\
+\midrule
+\cod{configuracion} & Leer y validar el JSON y los seis parámetros & Simulación, procesos, GUI \\
+\cod{simulacion} & Calcular una jornada & Lotes, procesos, GUI \\
+\cod{resultados} & Acumular, controlar lotes, calcular indicadores & Procesos, GUI \\
+\cod{ejecucion} & Ciclo de vida común y modo secuencial & Colas, GUI \\
+\cod{trabajador} & Código que corre en cada proceso hijo & Coordinador, GUI \\
+\cod{coordinador} & Procesos, colas, cancelación y cierre & GUI \\
+\cod{presentacion} & Textos de resultados y comparación de tiempos & Widgets, procesos \\
+\cod{gui} & Entradas, controles, seguimiento y resultados & Colas, procesos, sorteos \\
+\cod{experimentos}, \cod{analisis} & Plan de corridas, CSV, métricas y gráficas & Simulación \\
+\bottomrule
+\end{tabularx}
+\caption{Separación de responsabilidades.}
+\end{table}
+
+La lógica de una jornada (\cod{SimuladorJornada}) y la consolidación (\cod{Acumulador},
+\cod{Consolidador}) son las mismas en los dos modos: el secuencial también reparte en lotes y
+los consolida igual que el multiproceso, de modo que la diferencia de tiempo mide el paralelismo
+y no dos algoritmos distintos. La GUI solo conoce la interfaz de \cod{Ejecucion}: llama a
+\cod{avanzar()} con \cod{after()}, y cada llamada hace un trabajo corto y regresa.
+
+% =============================================================================
+\section{Flujo de procesos y mensajes}
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[font=\scriptsize,
+  msg/.style={-{Stealth[length=5pt]}, semithick},
+  ret/.style={-{Stealth[length=5pt]}, semithick, dashed},
+  nota/.style={fill=yellow!12, draw=gray!50, align=left, inner sep=2pt}]
+\foreach \x/\n/\t in {0/gui/GUI (Aplicacion), 3.2/coord/EjecucionMultiproceso, 6.4/tq/Cola de tareas, 9.6/w/Trabajadores (spawn), 12.8/rq/Cola de resultados}{
+  \node[draw, fill=blue!8, minimum width=2.7cm, minimum height=0.6cm] (\n) at (\x,0) {\t};
+  \draw[gray] (\x,-0.3) -- (\x,-11.4);
+}
+\draw[msg] (0,-0.9) -- node[above]{iniciar()} (3.2,-0.9);
+\draw[msg] (3.2,-1.5) -- node[above, pos=0.75]{Process.start(caso, parámetros, colas, evento)} (9.6,-1.5);
+\node[nota, anchor=west] at (3.35,-2.05) {cronómetro: perf\_counter() desde iniciar()};
+\draw[msg] (0,-2.7) -- node[above]{avanzar() cada 20 ms} (3.2,-2.7);
+\draw[msg] (3.2,-3.2) -- node[above]{put(Lote(id, inicio, fin))} (6.4,-3.2);
+\draw[ret] (9.6,-3.7) -- node[above]{get(timeout=0,1 s)} (6.4,-3.7);
+\node[nota, anchor=east] at (9.45,-4.25) {simula las jornadas\\consulta el Event cada 50};
+\draw[msg] (9.6,-5.15) -- node[above]{put(ResultadoLote(id, acumulador))} (12.8,-5.15);
+\draw[ret] (3.2,-5.6) -- node[above, pos=0.3]{get\_nowait() y consolida (máx. 10 ms)} (12.8,-5.5);
+\draw[msg] (3.2,-6.0) -- node[above]{progreso, estado, PID} (0,-6.0);
+\draw[densely dotted, gray] (-1.4,-6.35) -- (14.2,-6.35);
+\node[anchor=east, gray!70!black] at (14.2,-6.6) {al despachar el último lote};
+\draw[msg] (3.2,-7.0) -- node[above]{un centinela (None) por trabajador} (6.4,-7.0);
+\draw[ret] (9.6,-7.5) -- node[above]{get() $\to$ None} (6.4,-7.5);
+\draw[msg] (9.6,-8.0) -- node[above]{put(SalidaTrabajador)} (12.8,-8.0);
+\draw[ret] (3.2,-8.5) -- node[above, pos=0.3]{exitcode leído antes de vaciar la cola} (12.8,-8.5);
+\draw[msg] (3.2,-9.0) -- node[above]{join(), close()} (9.6,-9.0);
+\node[nota, anchor=west] at (3.35,-9.65) {verifica lotes (duplicados y faltantes), cierra las colas\\y detiene el cronómetro};
+\draw[msg] (0,-10.4) -- node[above]{resultado()} (3.2,-10.4);
+\draw[ret] (3.2,-10.9) -- node[above]{ResultadoEjecucion} (0,-10.9);
+\end{tikzpicture}}
+\caption{Ejecución multiproceso normal. Con cancelación, el principal deja de despachar y
+activa el \cod{Event}; cada trabajador envía las jornadas completas de su lote, su
+confirmación de salida y termina.}
+\label{fig:flujo}
+\end{figure}
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}llL@{}}
+\toprule
+Mensaje & Dirección & Contenido \\
+\midrule
+\cod{Lote} & principal $\to$ trabajador & Identificador y rango de días $[\text{inicio}, \text{fin})$ \\
+\cod{None} (centinela) & principal $\to$ trabajador & No hay más trabajo \\
+\cod{ResultadoLote} & trabajador $\to$ principal & Id. del trabajador, id. del lote y acumulador \\
+\cod{ErrorTrabajador} & trabajador $\to$ principal & Excepción, traza y lote afectado \\
+\cod{SalidaTrabajador} & trabajador $\to$ principal & Confirmación de salida controlada y días procesados \\
+\bottomrule
+\end{tabularx}
+\caption{Mensajes. Todos son tuplas con nombre serializables; no se envía ningún objeto de la GUI.}
+\end{table}
+
+El principal envía la configuración y los identificadores; cada trabajador genera localmente los
+datos de sus jornadas y devuelve un acumulador por lote, nunca un mensaje por viaje o descarga.
+El despacho está limitado a unos 10\,000 días en vuelo por trabajador para no llenar la cola de
+una vez ni congelar la GUI. El fin se detecta contando lotes recibidos y confirmaciones de
+salida, nunca con \cod{Queue.empty()} ni \cod{qsize()}.
+
+% =============================================================================
+\section{Interfaz gráfica}
+
+La GUI (Tkinter) permanece en el proceso principal y es lo único que actualiza widgets. Tiene
+las seis entradas (días, semilla, trabajadores, lote, probabilidad y demora), los botones
+\emph{Ejecutar secuencial}, \emph{Ejecutar multiproceso} y \emph{Cancelar}, una barra de progreso
+basada en días completados, y el estado, el modo y los PID de los trabajadores. Mientras se
+procesa, las entradas y los botones de ejecución se bloquean. El JSON y los parámetros se
+validan antes de iniciar; los errores (archivo ausente, datos inválidos, fallo de un
+trabajador) se muestran en un diálogo con un mensaje comprensible. En modo secuencial el campo
+\emph{Trabajadores} no aplica y no se valida.
+
+La pestaña \emph{Comparación de tiempos} conserva la última ejecución completada de cada modo y
+solo compara ejecuciones con la misma configuración (N, semilla, lote, probabilidad y demora).
+Calcula $S$ y $E$ e indica si los acumuladores coinciden con los del secuencial. Las
+ejecuciones canceladas no entran en la comparación ni permiten evaluar la meta. Al cerrar la
+ventana durante una ejecución, la aplicación cancela, espera la salida cooperativa de los
+trabajadores, libera procesos y colas, y después destruye la ventana.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.9\textwidth]{../docs/capturas/02_multiproceso_en_curso.png}
+\caption{Ejecución multiproceso en curso: progreso por días completados, PID de los dos
+trabajadores, y parámetros y botones de ejecución bloqueados.}
+\end{figure}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.9\textwidth]{../docs/capturas/04_comparacion_tiempos.png}
+\caption{Comparación de tiempos entre ejecuciones con la misma configuración: $S$, $E$ y
+verificación de que los acumuladores coinciden con los del secuencial.}
+\end{figure}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.9\textwidth]{../docs/capturas/05_cancelada.png}
+\caption{Ejecución cancelada: se muestran los días efectivamente completados y la meta no se
+evalúa.}
+\end{figure}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.9\textwidth]{../docs/capturas/07_entrada_invalida.png}
+\caption{Validación de una entrada inválida (probabilidad de 1,5) antes de iniciar.}
+\end{figure}
+
+% =============================================================================
+\section{Entorno}
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}lL@{}}
+\toprule
+Componente & Valor \\
+\midrule
+Sistema operativo & Windows 11 Home 10.0.26300 \\
+CPU & Intel Core i7-13620H (10 núcleos físicos: 6 P + 4 E; 16 lógicos) \\
+RAM & 15,7 GB \\
+Python & 3.14.0, 64 bits (MSC v.1944) \\
+Biblioteca gráfica & Tkinter con Tcl/Tk 8.6.15 \\
+Método de inicio & \cod{spawn} (explícito, mediante \cod{get\_context("spawn")}) \\
+Bibliotecas & \cod{multiprocessing}, \cod{random}, \cod{time}, \cod{unittest} (estándar); matplotlib 3.11.0 solo para gráficas \\
+Git & 2.54.0.windows.1 \\
+\bottomrule
+\end{tabularx}
+\caption{Equipo en el que se tomaron las 18 mediciones (\cod{experimentos/entorno.json}).}
+\end{table}
+
+El núcleo se desarrolló con Python 3.12.0. Las 18 mediciones se tomaron en un único equipo y con
+una única versión (3.14.0). El generador Mersenne Twister y los algoritmos de \cod{random()} y
+\cod{randint()} no cambiaron entre esas versiones, por lo que una misma semilla produce los mismos
+escenarios.
+
+% =============================================================================
+\section{Validaciones}
+
+Las validaciones de la sección~7 de la guía se entregan como 55 pruebas automatizadas
+(\cod{python -m unittest}); el detalle está en \cod{docs/validacion.md}.
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}p{3.6cm}L@{}}
+\toprule
+Validación & Evidencia \\
+\midrule
+1. Ruta calculada a mano &
+Caso original sin cambios; se inyecta un generador con sorteos fijos, dentro de los rangos del
+JSON, que además comprueba el orden viaje–incidente–descarga. Ruta V1 real: entregas a las 09:05,
+10:05, 11:10, \textbf{12:00} (con incidente; puntual porque el límite es inclusivo), \textbf{12:25}
+(retraso de 25) y \textbf{12:45} (retraso de 45; el valor 0,10 no es $< 0{,}10$, así que no hay
+incidente). V2 puntual. Resultado: 10 puntuales, 2 tardías, 70 min de retraso y costo de
+$2\times60 + 2\times15 =$ USD 150. Una segunda prueba repite el cálculo con una ruta reducida, y
+una implementación independiente sobre el JSON coincide en 500 días. \\
+2. Secuencial frente a 1 y 2 trabajadores &
+3\,000 días con 1 y 2 trabajadores y lotes de 100 y de 7: igualdad exacta de todos los
+acumuladores enteros; medias con tolerancia de $10^{-12}$. Las 18 corridas del CSV también coinciden. \\
+3. 23 días en lotes de 10 &
+Lotes de 10, 10 y 3; 23 jornadas y 276 entregas en ambos modos. El consolidador detecta lotes
+duplicados, desconocidos, excedidos y faltantes. \\
+4. Probabilidades 0 y 1 &
+Con $p = 1$ cada parada suma exactamente 20 min más que con $p = 0$ (20, 40, \dots, 120 min
+acumulados); los modos coinciden. \\
+4. Cancelación &
+Núcleo y GUI: estado «cancelada», días completados $> 0$, 12 entregas por día, meta no evaluada,
+códigos de salida 0; la GUI sigue respondiendo durante el cálculo. Cancelar antes del primer día
+muestra «sin datos». \\
+4. Entrada inválida &
+Cada uno de los seis campos con un valor inválido, JSON ausente y JSON sin un campo: mensaje
+claro y no se inicia la ejecución. \\
+4. Cierre con trabajadores activos &
+Se cierra la ventana con 2 trabajadores calculando 5 millones de días: la ejecución queda
+cancelada, ambos salen con código 0, \cod{active\_children()} queda vacío y \cod{tasklist} ya no
+encuentra sus PID. \\
+\bottomrule
+\end{tabularx}
+\caption{Validaciones obligatorias.}
+\end{table}
+
+También se prueban los fallos: excepción dentro de un trabajador, muerte sin aviso, lote faltante
+o duplicado y trabajador que no responde al cierre. En todos los casos el estado final es
+«fallida» y nunca «completada».
+
+% =============================================================================
+\section{Experimentos y rendimiento}
+
+Se hicieron las 18 corridas desde la aplicación con GUI (botón \emph{Ejecutar los 18
+experimentos}): $N \in \{10\,000;\ 100\,000\}$, modos secuencial y multiproceso con 1 y 2
+trabajadores, tres repeticiones cada uno, con semilla 2026, lote 100, probabilidad 0,10, demora
+de 20 min y el JSON original. En cada repetición se intercalan los tres modos, y entre corridas
+hay una pausa de 1 s que no se mide. El tiempo se mide con \cod{time.perf\_counter()} desde
+antes de preparar los lotes y crear los procesos hasta después de consolidar y cerrar procesos
+y colas; no incluye la carga del JSON, la escritura del CSV ni las gráficas. La GUI actualiza el
+progreso en cada llamada a \cod{avanzar()}: cada 20 ms en multiproceso y tras cada bloque de
+30 ms de cálculo en secuencial, sin espera entre bloques. El criterio fue el mismo en todas las
+corridas. Las mediciones individuales están en \cod{experimentos/mediciones.csv}.
+
+\begin{table}[H]
+\centering\small
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}rlrrrrrrrrr@{}}
+\toprule
+$N$ & Ejecución & $t_1$ & $t_2$ & $t_3$ & Prom. & Mín. & Máx. & Días/s & $S$ & $E$ \\
+\midrule
+10\,000 & Secuencial          & 0,338 & 0,335 & 0,333 & 0,335 & 0,333 & 0,338 & 29\,826 & — & — \\
+10\,000 & Multiproceso, $p=1$ & 0,656 & 0,641 & 0,640 & 0,645 & 0,640 & 0,656 & 15\,496 & 0,520 & 0,520 \\
+10\,000 & Multiproceso, $p=2$ & 0,468 & 0,469 & 0,468 & 0,468 & 0,468 & 0,469 & 21\,369 & 0,716 & 0,358 \\
+\midrule
+100\,000 & Secuencial          & 3,219 & 3,212 & 3,196 & 3,209 & 3,196 & 3,219 & 31\,162 & — & — \\
+100\,000 & Multiproceso, $p=1$ & 3,701 & 3,665 & 3,655 & 3,674 & 3,655 & 3,701 & 27\,221 & 0,874 & 0,874 \\
+100\,000 & Multiproceso, $p=2$ & 1,992 & 1,978 & 1,975 & 1,982 & 1,975 & 1,992 & 50\,457 & \textbf{1,619} & 0,810 \\
+\bottomrule
+\end{tabular}
+\caption{Tiempos en segundos. Rendimiento $= N / \bar t$; $S = T_s / T_p$ con los promedios del
+mismo $N$; $E = S / p$. Las 18 corridas terminaron en estado «completada».}
+\label{tab:tiempos}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{../experimentos/tiempos.png}
+\caption{Tiempo promedio (barra) y rango mínimo–máximo de las tres repeticiones.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.62\textwidth]{../experimentos/aceleramiento.png}
+\caption{Aceleramiento frente al número de trabajadores; la línea discontinua marca $S = 1$.}
+\end{figure}
+
+% =============================================================================
+\section{Indicadores empresariales}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Indicador & $N = 10\,000$ & $N = 100\,000$ \\
+\midrule
+Entregas puntuales & 98,68\,\% & 98,67\,\% \\
+Jornadas completamente puntuales & 85,00\,\% & \textbf{84,84\,\%} \\
+Retraso promedio por entrega & 0,149 min & 0,151 min \\
+Costo promedio diario & USD 122,38 & USD 122,39 \\
+Ruta V1: entregas puntuales / tardías & 99,20\,\% / 478 & 99,18\,\% / 4\,915 \\
+Ruta V2: entregas puntuales / tardías & 98,16\,\% / 1\,106 & 98,16\,\% / 11\,041 \\
+¿Alcanza la meta del 95\,\% de jornadas puntuales? & No & \textbf{No} \\
+\bottomrule
+\end{tabular}
+\caption{Indicadores (idénticos en los tres modos para cada $N$).}
+\end{table}
+
+\subsection*{¿Qué haría falta para alcanzar el 95\,\%?}
+
+El 84,84\,\% es la respuesta correcta para el plan evaluado; forzarlo al 95\,\% modificando los
+datos falsearía la conclusión. Sí es útil, en cambio, usar el mismo simulador para estimar qué
+cambio operativo bastaría. Cada escenario se ejecutó con $N = 100\,000$ y semilla 2026, y varía
+un solo factor, con la ejecución multiproceso por consola. La probabilidad y la demora son
+parámetros de la aplicación; la hora de salida se cambió en una copia temporal del JSON, sin
+modificar \cod{caso\_distribucion.json}. Estas
+corridas no forman parte de las 18 mediciones de rendimiento.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}llrr@{}}
+\toprule
+Factor & Valor & Jornadas puntuales & Costo diario \\
+\midrule
+\multicolumn{2}{@{}l}{Plan actual (salida 08:00, $p = 0{,}10$, demora 20 min)} & 84,84\,\% & USD 122,39 \\
+\midrule
+Hora de salida & 07:50 & 93,43\,\% & USD 121,01 \\
+               & \textbf{07:45} & \textbf{95,87\,\%} & USD 120,63 \\
+               & 07:30 & 99,17\,\% & USD 120,13 \\
+\midrule
+Probabilidad de incidente & 0,05 & 94,62\,\% & USD 120,82 \\
+                          & \textbf{0,045} & \textbf{95,35\,\%} & USD 120,70 \\
+                          & 0,02 & 98,44\,\% & USD 120,24 \\
+\midrule
+Demora por incidente & 15 min & 93,04\,\% & USD 121,06 \\
+                     & \textbf{12 min} & \textbf{96,50\,\%} & USD 120,53 \\
+                     & 5 min & 99,76\,\% & USD 120,04 \\
+\bottomrule
+\end{tabular}
+\caption{Análisis de sensibilidad: un factor a la vez. En negrita, el primer valor probado que
+supera la meta.}
+\label{tab:sensibilidad}
+\end{table}
+
+Para alcanzar la meta bastaría con \textbf{adelantar la salida 15 minutos (07:45)}, \textbf{reducir los
+incidentes a menos de la mitad} ($p \leq 0{,}045$) o \textbf{reducir su demora a unos 12 minutos}. El
+primer cambio es el más directo de aplicar. Además, el costo diario baja en los tres casos,
+porque hay menos penalizaciones. Como V2 concentra los retrasos, adelantar solo la salida de V2
+probablemente bastaría; evaluarlo requiere una hora de salida por vehículo, que el modelo actual
+no tiene. Son estimaciones bajo los mismos supuestos del modelo.
+
+% =============================================================================
+\section{Análisis}
+
+\subsection*{1. ¿Se alcanza la meta del 95\,\%? ¿Qué ruta concentra los incumplimientos?}
+
+No. Con $N = 100\,000$ el 84,84\,\% de las jornadas tiene sus 12 entregas puntuales. El error
+estándar de esa proporción es $\sqrt{0{,}848\cdot0{,}152/100\,000} \approx 0{,}11$ puntos, de
+modo que el intervalo aproximado del 95\,\% es [84,6\,\%; 85,1\,\%], lejos de la meta. Aunque el
+98,67\,\% de las entregas individuales es puntual, basta una entrega tardía de doce para que la
+jornada falle; por eso el indicador diario es mucho más exigente que el individual.
+
+La ruta \textbf{V2} concentra el 69\,\% de las entregas tardías (11\,041 de 15\,956). Su
+duración esperada es de unos 217 min (viajes 115 + descargas 90 + incidentes
+$6\times0{,}1\times20 = 12$), es decir, termina en promedio hacia las 11:37, con 23 min de
+holgura. V1 dura en promedio unos 207 min (termina hacia las 11:27, con 33 min de holgura). Un
+solo incidente consume 20 min, casi toda la holgura de V2. El costo promedio, USD 122,39, equivale
+a los USD 120 fijos más 0,16 entregas tardías por día $\times$ USD 15.
+
+\emph{Limitaciones:} la conclusión vale bajo los supuestos del modelo: tiempos uniformes e
+independientes entre tramos y vehículos (sin congestión común que afecte a ambos), incidentes
+independientes con demora fija, datos didácticos y no mediciones de tránsito, y un único plan de
+rutas. Tampoco se modelan ventanas por cliente, retorno al depósito ni variaciones por día de la
+semana. El resultado es una estimación de Monte Carlo con el error indicado.
+
+\subsection*{2. ¿Por qué los escenarios son adecuados para paralelizarse?}
+
+Cada jornada es independiente: tiene su propio generador con semilla $\text{semilla} + d$, no lee
+ni escribe estado compartido y su resultado se resume en sumas enteras asociativas. Es un
+problema \emph{embarazosamente paralelo}: el único intercambio es enviar rangos de días y recibir
+acumuladores. Conviene distinguir:
+\begin{itemize}
+\item \textbf{Vehículo}: entidad del modelo dentro de una jornada. V1 y V2 se recorren uno tras otro
+dentro del mismo escenario; no son la unidad de paralelismo, y el número de vehículos no
+determina el número de procesos.
+\item \textbf{Jornada}: un escenario completo con los dos vehículos; es la unidad de simulación y de
+cancelación (solo se cuentan jornadas completas).
+\item \textbf{Lote}: grupo de jornadas consecutivas (100 en los experimentos) que se despacha como una
+tarea. Amortiza el costo de serializar y enviar mensajes.
+\item \textbf{Proceso}: trabajador del sistema operativo con su propio intérprete. Toma lotes de la cola
+mientras haya; la cantidad es fija y configurable.
+\end{itemize}
+
+\subsection*{3. ¿Los modos generan los mismos resultados?}
+
+Sí, con igualdad exacta. La semilla depende solo del identificador del día y no del PID, del
+trabajador ni del lote, y el orden de los sorteos es fijo (V1 y luego V2; viaje, incidente y
+descarga en cada parada, siempre los tres). Por lo tanto, cada día produce los mismos datos sin
+importar quién lo calcule. Como los costos se acumulan en centavos y todo se suma con enteros, el
+orden de llegada de los lotes no altera el total. Evidencia: la prueba de equivalencia (1 y 2
+trabajadores, varios tamaños de lote) y las 18 corridas, cuyos acumuladores coinciden para cada
+$N$. Por ejemplo, con $N = 100\,000$: 1\,184\,044 entregas puntuales, 84\,838 jornadas
+puntuales, 181\,315 min de retraso y 1\,223\,934\,000 centavos en los tres modos. Las medias se
+comparan con una tolerancia de $10^{-12}$.
+
+\subsection*{4. ¿Cómo cambian tiempo, rendimiento, aceleramiento y eficiencia?}
+
+El modo multiproceso tiene un \textbf{costo fijo} que el secuencial no tiene. Con \cod{spawn}, cada
+trabajador es un intérprete nuevo que importa los módulos y recibe por serialización el caso y
+los parámetros. Una ejecución de solo 100 días tarda entre 0,35 y 0,5 s, casi todo de arranque y
+cierre. Además, cada lote implica serializar dos mensajes y el principal consolida desde la cola
+de resultados en ciclos de 20 ms dentro del bucle de la GUI.
+
+\begin{itemize}
+\item Con $N = 10\,000$ el cálculo dura apenas 0,33 s, así que ese costo fijo domina: con 1 trabajador
+el tiempo casi se duplica ($S = 0{,}52$) y con 2 sigue por encima del secuencial ($S = 0{,}72$,
+$E = 0{,}36$).
+\item Con $N = 100\,000$ el costo fijo se amortiza: 1 trabajador queda un 14\,\% por debajo del
+secuencial ($S = 0{,}87$), que es lo que cuestan la creación de procesos, la serialización y la
+coordinación sin ganar paralelismo; 2 trabajadores dan $S = 1{,}62$ y $E = 0{,}81$, y el rendimiento
+sube de 31\,162 a 50\,457 días/s.
+\end{itemize}
+
+El rendimiento del secuencial casi no cambia con $N$ (unos 30\,000 días/s); el del multiproceso
+crece con $N$ porque el costo fijo pesa menos. Una eficiencia menor que 1 es esperable: además
+del arranque, el reparto se ajusta al final (el último lote deja ociosos a los demás) y la CPU es
+híbrida, de modo que un trabajador puede ejecutarse en un núcleo de eficiencia más lento.
+
+\paragraph{Problema encontrado: contención en el \cod{Event}.} En la primera versión cada
+trabajador consultaba \cod{Event.is\_set()} antes de \emph{cada} jornada. Esa llamada toma un
+cerrojo compartido entre procesos; con varios trabajadores compitiendo por él, se esperaban unos a
+otros. En una prueba aislada, 100\,000 consultas tardaban 0,43 s con un proceso, 1,25 s por
+proceso con dos y 7,4 s por proceso con cuatro. Con $N = 100\,000$, 2 trabajadores tardaban tanto
+como el secuencial, y 4 trabajadores, más que 1. Se pasó a consultar el evento antes de la primera
+jornada de cada lote y luego cada 50 jornadas (unos 2 ms de cálculo): la cancelación sigue
+siendo inmediata y se conservan todas las jornadas completas. En mediciones por consola
+complementarias, con 2 trabajadores el tiempo bajó de unos 6,3 s a unos 3,3 s. Las 18
+mediciones oficiales se tomaron con la versión corregida.
+
+\subsection*{5. ¿Cómo se resuelven cancelación, errores y cierre?}
+
+\begin{itemize}
+\item \textbf{Cancelación:} el principal deja de despachar lotes y activa el \cod{Event}. Los
+trabajadores lo consultan entre jornadas y mientras esperan tareas, con \cod{get(timeout=0,1)},
+de modo que nunca quedan bloqueados indefinidamente. Cada uno envía el acumulador de las jornadas
+completas de su lote actual y su confirmación de salida, y termina con código 0. El principal
+retira de la cola los lotes que nadie tomó (si no, el hilo interno de la cola podría bloquearse al
+cerrar) y muestra «cancelada» con los días efectivamente completados.
+\item \textbf{Errores:} una excepción en un trabajador viaja como \cod{ErrorTrabajador} con su traza,
+y el trabajador sale con código 1. Una muerte sin aviso se detecta porque el proceso tiene código
+de salida pero no envió su confirmación; el código se lee \emph{antes} de vaciar la cola, para
+no confundir una salida normal reciente con una inesperada. El consolidador rechaza lotes
+duplicados o faltantes. En todos esos casos se detiene al resto y la ejecución termina
+«fallida»; nunca se muestra como completa.
+\item \textbf{Cierre:} \cod{join()} se llama solo cuando el proceso ya terminó y sus mensajes fueron
+recibidos, así que no bloquea antes de drenar resultados. Después se cierran las colas con
+\cod{close()} y \cod{join\_thread()}. Al cerrar la ventana se cancela y se espera ese cierre
+ordenado. \cod{terminate()} se usa solo como último recurso, si un proceso no responde 5 s
+después de pedir el cierre, y en ese caso la ejecución queda «fallida».
+\item \textbf{GUI sin bloqueos:} nada en el bucle gráfico espera indefinidamente: \cod{avanzar()}
+recibe mensajes durante 10 ms como máximo, despacha un número acotado de lotes y regresa. El
+secuencial calcula en bloques de 30 ms.
+\end{itemize}
+
+\subsection*{6. Responsabilidades de las clases, alternativa considerada y justificación}
+
+Las responsabilidades se repartieron por motivo de cambio (tabla de la sección~2):
+configuración y validación; simulación de una jornada sin conocer lotes ni procesos; resultados
+(acumular, verificar lotes, calcular indicadores); ejecución, con una clase abstracta
+\cod{Ejecucion} que fija el ciclo de vida (\cod{iniciar}, \cod{avanzar}, \cod{cancelar},
+\cod{cerrar}, \cod{resultado}) y dos especializaciones; y presentación (GUI, textos y comparación,
+experimentos). \cod{ejecutar\_trabajador} es una función de módulo porque con \cod{spawn} el hijo la
+importa por su nombre; un método obligaría a serializar el coordinador, que contiene procesos y
+colas.
+
+\emph{Alternativas consideradas.} (a) Una sola clase con una rama por modo: menos archivos, pero
+mezclaría el cálculo con las colas y obligaría a crear procesos para probar la simulación.
+(b) Que la GUI leyera directamente las colas: se descartó porque la lógica de cierre dependería de
+Tkinter y no podría probarse desde la consola ni desde las pruebas. (c) Un hilo que llamara a una
+ejecución bloqueante para no congelar la ventana: Tkinter no admite actualizar widgets desde otro
+hilo, y \cod{after()} con pasos cortos ya mantiene la interfaz fluida. Con el diseño elegido, la
+GUI, la consola y las pruebas usan exactamente el mismo núcleo, y la lógica de presentación
+(«sin datos», meta, comparación de tiempos) se prueba sin abrir una ventana.
+
+% =============================================================================
+\section{Conclusiones}
+
+\begin{itemize}
+\item Bajo los supuestos del modelo, la planificación actual \textbf{no alcanza} la meta: el 84,8\,\% de
+las jornadas es completamente puntual, frente al 95\,\% requerido, aunque el 98,7\,\% de las
+entregas individuales sí lo es. La ruta V2 concentra el 69\,\% de las tardanzas porque tiene
+10 min menos de holgura; acortarla, reordenarla o adelantar su salida son las primeras medidas que
+convendría evaluar. Según el análisis de sensibilidad, adelantar la salida a las 07:45 lleva
+las jornadas puntuales al 95,9\,\% y además reduce el costo diario.
+\item La simulación por escenarios con semilla por día permite paralelizar sin cambiar los
+resultados: los tres modos coinciden exactamente en todos los acumuladores.
+\item El paralelismo por procesos compensa solo cuando el trabajo es suficiente para amortizar el
+arranque de los intérpretes con \cod{spawn}: con 10\,000 días es más lento que el secuencial y con
+100\,000 días, 2 trabajadores dan $S = 1{,}62$ ($E = 0{,}81$).
+\item Pequeños detalles de sincronización pesan mucho: consultar el \cod{Event} en cada jornada
+anulaba todo el aceleramiento. Medir antes de concluir permitió encontrarlo.
+\end{itemize}
+
+\section*{Recomendaciones}
+Repetir las mediciones con más trabajadores y valores de $N$ mayores para ubicar el punto de
+saturación; evaluar el tamaño de lote como factor; y extender el JSON con una hora de salida
+por vehículo, para evaluar si basta con adelantar solo V2. Para la operación: adelantar la
+salida al menos 15 minutos o reducir la frecuencia o la duración de los incidentes.
+
+% =============================================================================
+\section{Contribución de cada integrante}
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}lL@{}}
+\toprule
+Integrante & Aporte \\
+\midrule
+\integranteUno & Núcleo: carga y validación del JSON y de los parámetros, simulación de una jornada,
+acumuladores, control de lotes e indicadores, ejecución secuencial, coordinador multiproceso
+(\cod{Process}, colas, \cod{Event}, centinelas, cierre y detección de fallos), consola, pruebas del
+núcleo y documento de diseño (diagrama de clases y flujo de mensajes). \\
+\integranteDos & Interfaz gráfica en Tkinter y capa de presentación (indicadores, «sin datos»,
+comparación de tiempos entre configuraciones equivalentes), pruebas de la GUI (entradas
+inválidas, cancelación, cierre con trabajadores activos), módulo de experimentos y las 18
+mediciones, análisis de métricas y gráficas, diagnóstico y corrección de la contención en el
+\cod{Event}, capturas, README, validaciones y este informe. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section*{Referencias}
+\begin{itemize}
+\item Python Software Foundation. \emph{multiprocessing — Process-based parallelism} (3.12).
+\url{https://docs.python.org/3.12/library/multiprocessing.html}
+\item Python Software Foundation. \emph{random — Generate pseudo-random numbers} (3.12).
+\url{https://docs.python.org/3.12/library/random.html}
+\item Python Software Foundation. \emph{time.perf\_counter} (3.12).
+\url{https://docs.python.org/3.12/library/time.html\#time.perf_counter}
+\end{itemize}
+
+\end{document}

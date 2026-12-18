@@ -227,7 +227,11 @@ class PruebasFallos(ConProcesosLimpios):
         resultado = ejecucion.esperar()
         self.assertEqual(resultado.estado, Estado.FALLIDA)
         self.assertIn("AttributeError", resultado.error)
-        self.assertEqual([t.codigo_salida for t in resultado.trabajadores], [1, 1])
+        codigos = [t.codigo_salida for t in resultado.trabajadores]
+        # Quien falla sale con 1. Un trabajador que recibe la cancelación antes
+        # de tomar un lote no llega a fallar y sale bien, con 0.
+        self.assertIn(1, codigos)
+        self.assertLessEqual(set(codigos), {0, 1})
 
     def test_trabajador_que_muere_sin_avisar(self):
         resultado = self._ejecutar_con(trabajador_que_muere, dias=5_000_000)
