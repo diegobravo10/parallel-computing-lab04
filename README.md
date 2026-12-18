@@ -4,8 +4,7 @@ Práctica 04 de Computación Paralela. Estima, mediante simulación Monte Carlo,
 el costo de una operación de reparto con dos vehículos y 12 restaurantes, y compara la ejecución
 secuencial con la multiproceso desde una interfaz gráfica en Tkinter.
 
-El commit evaluado se indica en el informe y en la entrega de AVAC (ver
-[Identificar el commit](#identificar-el-commit-evaluado)).
+**Versión evaluada:** etiqueta [`entrega-practica-04`](https://github.com/diegobravo10/parallel-computing-lab04/tree/entrega-practica-04).
 
 ## Requisitos
 
@@ -164,20 +163,9 @@ distribucion/
 tests/                     pruebas unitarias y de la GUI
 experimentos/              mediciones, resumen y gráficas
 docs/                      diseño, validaciones y capturas
-informe/                   informe técnico (LaTeX y PDF)
 ```
 
 ## Documentación
 
 - [Diseño, diagrama de clases y flujo de mensajes](docs/diseno.md)
 - [Validaciones de la sección 7](docs/validacion.md)
-- [Plan de trabajo](PLAN_TRABAJO.md)
-
-## Identificar el commit evaluado
-
-```
-git log -1 --format=%H
-```
-
-Un commit no puede contener su propio hash: se copia el hash del último commit subido a GitHub
-en el informe y en la entrega de AVAC.

@@ -2,12 +2,9 @@
 Guia-Desarollo.pdf
 415184_*.pdf
 
-# Archivos auxiliares de LaTeX del informe
-informe/*.aux
-informe/*.log
-informe/*.out
-informe/*.toc
-informe/*.synctex.gz
+# Documentos internos del equipo: el informe se entrega en AVAC
+PLAN_TRABAJO.md
+informe/
 
 __pycache__/
 *.pyc
