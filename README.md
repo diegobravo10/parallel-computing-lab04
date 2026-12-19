@@ -109,20 +109,31 @@ promedio diario es de USD 122,39.
 No forma parte de las 18 mediciones. Se cambia un solo factor a la vez, con N = 100 000 y
 semilla 2026, sin modificar `caso_distribucion.json`:
 
-| Cambio | Jornadas puntuales | Costo diario |
-|---|---:|---:|
-| Ninguno (plan actual) | 84,84 % | USD 122,39 |
-| Salida a las 07:45 (copia del JSON con `"hora_salida": "07:45"`) | 95,87 % | USD 120,63 |
-| Probabilidad de incidente 0,045 | 95,35 % | USD 120,70 |
-| Demora por incidente de 12 min | 96,50 % | USD 120,53 |
+| Cambio | Valor | Jornadas puntuales | Costo diario | ¿Meta del 95 %? |
+|---|---:|---:|---:|---|
+| Ninguno (plan actual) | — | 84,84 % | USD 122,39 | no |
+| Hora de salida | 07:45 | 95,87 % | USD 120,63 | sí |
+| Probabilidad de incidente | 0,045 | 95,35 % | USD 120,70 | sí |
+| Probabilidad de incidente | 0,05 | 94,62 % | USD 120,82 | no |
+| Demora por incidente | 12 min | 96,50 % | USD 120,53 | sí |
+| Demora por incidente | 15 min | 93,04 % | USD 121,06 | no |
+
+Para la salida a las 07:45 se usa [experimentos/caso_salida_0745.json](experimentos/caso_salida_0745.json),
+una copia del JSON original en la que solo cambia `"hora_salida"`. Para reproducir la tabla:
 
 ```
+python -m distribucion.consola --modo multiproceso --dias 100000
+python -m distribucion.consola --modo multiproceso --dias 100000 --caso experimentos/caso_salida_0745.json
 python -m distribucion.consola --modo multiproceso --dias 100000 --probabilidad 0.045
+python -m distribucion.consola --modo multiproceso --dias 100000 --probabilidad 0.05
 python -m distribucion.consola --modo multiproceso --dias 100000 --demora 12
-python -m distribucion.consola --modo multiproceso --dias 100000 --caso copia_con_salida_0745.json
+python -m distribucion.consola --modo multiproceso --dias 100000 --demora 15
 ```
 
-La tabla completa y su interpretación están en el informe.
+**Interpretación:** con el plan actual no se alcanza la meta. Bastaría con adelantar la salida 15
+minutos, reducir la probabilidad de incidente a 0,045 o la demora a unos 12 minutos; en los tres
+casos el costo diario también baja, porque hay menos entregas tardías. Son estimaciones bajo los
+supuestos del modelo.
 
 ## Pruebas
 
@@ -161,7 +172,7 @@ distribucion/
   analisis.py              métricas y gráficas a partir del CSV
   consola.py               ejecución en terminal
 tests/                     pruebas unitarias y de la GUI
-experimentos/              mediciones, resumen y gráficas
+experimentos/              mediciones, resumen, gráficas y JSON del escenario 07:45
 docs/                      diseño, validaciones y capturas
 ```
 
