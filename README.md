@@ -4,8 +4,6 @@ Práctica 04 de Computación Paralela. Estima, mediante simulación Monte Carlo,
 el costo de una operación de reparto con dos vehículos y 12 restaurantes, y compara la ejecución
 secuencial con la multiproceso desde una interfaz gráfica en Tkinter.
 
-**Versión evaluada:** etiqueta [`entrega-practica-04`](https://github.com/diegobravo10/parallel-computing-lab04/tree/entrega-practica-04).
-
 ## Requisitos
 
 | Componente | Versión |
@@ -175,8 +173,3 @@ tests/                     pruebas unitarias y de la GUI
 experimentos/              mediciones, resumen, gráficas y JSON del escenario 07:45
 docs/                      diseño, validaciones y capturas
 ```
-
-## Documentación
-
-- [Diseño, diagrama de clases y flujo de mensajes](docs/diseno.md)
-- [Validaciones de la sección 7](docs/validacion.md)

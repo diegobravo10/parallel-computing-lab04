@@ -1,4 +1,4 @@
-# Validaciones de la sección 7
+# Validaciones 
 
 Todas son pruebas automatizadas y se repiten con:
 
