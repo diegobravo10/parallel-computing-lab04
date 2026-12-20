@@ -144,9 +144,8 @@ sequenceDiagram
    nombre. Un método obligaría a serializar el coordinador, que contiene procesos y colas.
 7. **El evento de cancelación se consulta cada 50 jornadas** (y siempre antes de la primera de
    cada lote). `Event.is_set()` toma un cerrojo compartido por todos los procesos; consultarlo
-   en cada jornada hacía que los trabajadores se esperaran entre sí. En una medición por consola
-   con N = 100 000, 2 trabajadores tardaban unos 6,3 s consultando en cada jornada y 3,3 s
-   consultando cada 50. 50 jornadas son unos 2 ms de cálculo, así que la cancelación sigue
+   en cada jornada hacía que los trabajadores se esperaran entre sí y reducía el aceleramiento.
+   50 jornadas son unos 2 ms de cálculo, así que la cancelación sigue
    siendo inmediata y se conservan todas las jornadas completas. La consulta ocurre siempre
    entre jornadas, nunca a mitad de una. `test_cancelar_conserva_todas_las_jornadas_completas`
    comprueba que el resultado cancelado es idéntico a simular en secuencial los k días
