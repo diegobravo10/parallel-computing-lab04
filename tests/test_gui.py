@@ -12,7 +12,7 @@ import tkinter as tk
 import unittest
 from pathlib import Path
 
-from distribucion.experimentos import Corrida, leer_csv
+from distribucion.experimentos import CSV_MEDICIONES, Corrida, leer_csv
 from distribucion.gui import Aplicacion
 from distribucion.presentacion import SIN_DATOS
 from distribucion.resultados import Estado
@@ -207,6 +207,55 @@ class PruebasGui(unittest.TestCase):
         self.assertEqual(len({(f["entregas_puntuales"], f["costo_total_centavos"])
                               for f in filas}), 1)
         self.assertIn("Se completaron las 3", self.app.avisos[-1][1])
+
+    def test_experimentos_exigen_el_caso_original(self):
+        antes = CSV_MEDICIONES.stat().st_mtime_ns if CSV_MEDICIONES.exists() else None
+        with tempfile.TemporaryDirectory() as carpeta:
+            copia = Path(carpeta) / "otro_caso.json"
+            datos = json.loads(JSON_ORIGINAL.read_text(encoding="utf-8"))
+            datos["hora_salida"] = "07:45"
+            copia.write_text(json.dumps(datos), encoding="utf-8")
+            self.app.ruta_caso = copia
+            ruta = Path(carpeta) / "mediciones.csv"
+            plan = [Corrida(100, "secuencial", 0, 1)]
+            self.assertFalse(self.app.ejecutar_experimentos(plan, ruta, confirmar=False))
+            self.assertFalse(ruta.exists())
+        self.assertIsNone(self.app.ejecucion)
+        titulo, mensaje = self.app.avisos[-1]
+        self.assertEqual(titulo, "Experimentos")
+        self.assertIn("otro_caso.json", mensaje)
+        self.assertIn("caso original", mensaje)
+        despues = CSV_MEDICIONES.stat().st_mtime_ns if CSV_MEDICIONES.exists() else None
+        self.assertEqual(antes, despues)  # las mediciones oficiales no se tocan
+
+    def test_experimentos_desatendidos_con_otro_caso_cierran_sin_medir(self):
+        with tempfile.TemporaryDirectory() as carpeta:
+            copia = Path(carpeta) / "otro_caso.json"
+            copia.write_text(JSON_ORIGINAL.read_text(encoding="utf-8"), encoding="utf-8")
+            self.app.ruta_caso = copia
+            ruta = Path(carpeta) / "mediciones.csv"
+            self.assertFalse(self.app.ejecutar_experimentos(
+                [Corrida(100, "secuencial", 0, 1)], ruta, confirmar=False,
+                salir_al_terminar=True))
+            self.assertFalse(ruta.exists())
+        self.assertTrue(self.app._cerrando)
+
+    def test_comparacion_no_mezcla_casos_json(self):
+        self._poner(dias=1500, trabajadores=1)
+        self.assertTrue(self.app.ejecutar("secuencial"))
+        self._esperar_fin()
+        with tempfile.TemporaryDirectory() as carpeta:
+            copia = Path(carpeta) / "otro_caso.json"
+            datos = json.loads(JSON_ORIGINAL.read_text(encoding="utf-8"))
+            datos["hora_salida"] = "07:45"
+            copia.write_text(json.dumps(datos), encoding="utf-8")
+            self.app.ruta_caso = copia
+            self.assertTrue(self.app.ejecutar("multiproceso"))
+            self._esperar_fin()
+        filas = self._valores(self.app.tabla_comparacion)
+        self.assertEqual(len(filas), 1)  # solo la ejecución con el otro caso
+        self.assertTrue(str(filas[0][0]).startswith("Multiproceso"))
+        self.assertEqual((str(filas[0][3]), str(filas[0][4])), ("—", "—"))
 
     def test_cancelar_una_serie_de_experimentos(self):
         plan = [Corrida(5_000_000, "multiproceso", 2, 1), Corrida(100, "secuencial", 0, 1)]

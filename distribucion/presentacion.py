@@ -5,9 +5,11 @@ reglas de presentación («sin datos», meta, comparación entre configuraciones
 equivalentes) se prueban sin abrir una ventana.
 """
 
+import hashlib
 from dataclasses import dataclass
+from decimal import Decimal
 
-from .configuracion import ParametrosEjecucion
+from .configuracion import CasoDistribucion, ParametrosEjecucion
 from .resultados import Estado, ResultadoEjecucion
 
 SIN_DATOS = "sin datos"
@@ -27,6 +29,13 @@ def decimal(valor: float, decimales: int = 2) -> str:
 
 def segundos(valor: float) -> str:
     return f"{decimal(valor, 3)} s"
+
+
+def probabilidad(valor: float) -> str:
+    """El valor ingresado, sin redondear: 0.045 → «0,045»; 0.1 → «0,10»."""
+    texto = format(Decimal(repr(float(valor))), "f")
+    entera, _, fraccion = texto.partition(".")
+    return f"{entera},{fraccion.ljust(2, '0')}"
 
 
 # --- Descripción de una ejecución ---------------------------------------------
@@ -51,7 +60,7 @@ def filas_resultado(resultado: ResultadoEjecucion, meta: float) -> list[tuple[st
         ("Escenarios completados", entero(resultado.total.dias)),
         ("Tamaño de lote", entero(p.tamano_lote)),
         ("Semilla", str(p.semilla)),
-        ("Probabilidad de incidente", decimal(p.probabilidad_incidente, 2)),
+        ("Probabilidad de incidente", probabilidad(p.probabilidad_incidente)),
         ("Demora por incidente", f"{p.demora_incidente} min"),
         ("Tiempo", segundos(resultado.segundos)),
     ]
@@ -93,19 +102,31 @@ def texto_meta(resultado: ResultadoEjecucion, meta: float) -> str:
 
 # --- Comparación de tiempos ---------------------------------------------------
 
-def clave_configuracion(parametros: ParametrosEjecucion) -> tuple:
+def huella_caso(caso: CasoDistribucion) -> str:
+    """Identifica el contenido del caso (rutas, horarios, costos, meta).
+
+    Dos archivos con el mismo contenido dan la misma huella; cualquier cambio
+    en el plan de distribución da otra.
+    """
+    return hashlib.sha256(repr(caso).encode("utf-8")).hexdigest()[:12]
+
+
+def clave_configuracion(parametros: ParametrosEjecucion, caso: CasoDistribucion) -> tuple:
     """Lo que debe coincidir para que dos tiempos sean comparables.
 
-    No incluye los trabajadores: es justamente lo que se compara.
+    Incluye la huella del caso: con otro JSON se simula otro problema, aunque
+    los parámetros sean iguales. No incluye los trabajadores: es justamente lo
+    que se compara.
     """
-    return (parametros.dias, parametros.semilla, parametros.tamano_lote,
-            parametros.probabilidad_incidente, parametros.demora_incidente)
+    return (huella_caso(caso), parametros.dias, parametros.semilla,
+            parametros.tamano_lote, parametros.probabilidad_incidente,
+            parametros.demora_incidente)
 
 
 def describir_configuracion(clave: tuple) -> str:
-    dias, semilla, lote, probabilidad, demora = clave
+    huella, dias, semilla, lote, prob, demora = clave
     return (f"N = {entero(dias)}, semilla {semilla}, lote {entero(lote)}, "
-            f"probabilidad {decimal(probabilidad, 2)}, demora {demora} min")
+            f"probabilidad {probabilidad(prob)}, demora {demora} min, caso {huella[:8]}")
 
 
 @dataclass(frozen=True)
@@ -129,12 +150,13 @@ class ComparadorTiempos:
     def __init__(self):
         self._ultimas: dict[tuple, ResultadoEjecucion] = {}
 
-    def registrar(self, resultado: ResultadoEjecucion) -> bool:
+    def registrar(self, resultado: ResultadoEjecucion, caso: CasoDistribucion) -> bool:
         if resultado.estado is not Estado.COMPLETADA:
             return False
         trabajadores = (0 if resultado.modo == "secuencial"
                         else resultado.parametros.trabajadores)
-        self._ultimas[(clave_configuracion(resultado.parametros), trabajadores)] = resultado
+        clave = clave_configuracion(resultado.parametros, caso)
+        self._ultimas[(clave, trabajadores)] = resultado
         return True
 
     def filas(self, clave: tuple) -> list[FilaComparacion]:

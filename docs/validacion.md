@@ -81,12 +81,16 @@ o con más días de los esperados, y detecta los faltantes (`PruebasConsolidador
 |---|---|---|
 | Probabilidad 0 y 1 | `test_probabilidades_extremas`, `test_probabilidades_0_y_1` | Con p = 1 cada parada suma exactamente 20 min más que con p = 0; secuencial y multiproceso coinciden |
 | Cancelación (núcleo) | `PruebasCancelacion` | Estado «cancelada», días completados > 0, 12 entregas por día, sin evaluar la meta, código de salida 0 |
+| Cancelación sin perder jornadas | `test_cancelar_conserva_todas_las_jornadas_completas`, `test_cancelar_con_dos_trabajadores_no_pierde_jornadas` | Con el Event consultado cada 50 jornadas, el resultado cancelado es idéntico al secuencial de los k días completados; los días de los trabajadores suman el total; los PID ya no existen |
 | Cancelación (GUI) | `test_cancelar_multiproceso_sin_congelar` | El bucle gráfico sigue respondiendo mientras calcula; tras cancelar, la tabla muestra «cancelada», los días completados y «no se evalúa» en la meta; no entra en la comparación de tiempos; los PID ya no existen |
 | Cancelación sin días | `test_cancelar_sin_dias_completados_muestra_sin_datos` | Los indicadores muestran «sin datos» y no se divide entre cero |
 | Entrada inválida | `test_entradas_invalidas` (GUI), `tests/test_configuracion.py` | Cada uno de los seis campos con un valor inválido: mensaje comprensible y no se inicia nada |
 | JSON ausente o inválido | `test_json_ausente_e_invalido` (GUI) | «No se encontró el archivo…» y «Falta el campo «viaje_max_minutos»…» |
 | Trabajadores en secuencial | `test_trabajadores_no_aplica_en_secuencial` | El campo no se valida ni se usa; se muestra «no aplica» |
 | Ejecuciones superpuestas | `test_bloquea_parametros_y_ejecuciones_superpuestas` | Entradas y botones bloqueados; un segundo inicio se rechaza |
+| Comparación entre casos distintos | `test_no_compara_casos_json_distintos`, `test_comparacion_no_mezcla_casos_json` (GUI) | Mismos parámetros con otro JSON: no se calcula aceleramiento ni eficiencia |
+| Experimentos con otro caso | `test_experimentos_exigen_el_caso_original`, `test_experimentos_desatendidos_con_otro_caso_cierran_sin_medir` | Aviso claro, no se escribe ningún CSV y `experimentos/mediciones.csv` no cambia |
+| Probabilidad sin redondeo | `test_probabilidad_sin_redondeo`, `test_probabilidad_tal_como_se_ingreso` | 0,045 se muestra como «0,045», no como «0,04» |
 | Cierre con trabajadores activos | `test_cerrar_ventana_con_trabajadores_activos` (GUI), `test_cerrar_con_trabajadores_activos` | Ver abajo |
 | Fallos de trabajadores | `PruebasFallos` | Excepción en el trabajador, muerte sin aviso (código 7), lote faltante o duplicado y trabajador que no responde: siempre «fallida», nunca «completada» |
 

@@ -186,6 +186,52 @@ class PruebasCancelacion(ConProcesosLimpios):
         self.assertEqual(resultado.estado, Estado.CANCELADA, resultado.error)
         self.assertGreater(resultado.total.dias, 0)
 
+    def test_cancelar_conserva_todas_las_jornadas_completas(self):
+        """Con un lote enorme y un trabajador, lo calculado son los días 0..k-1.
+
+        El Event se consulta cada 50 jornadas; aun así, el resultado cancelado
+        debe ser idéntico a simular exactamente esos k días en secuencial.
+        """
+        ejecucion = EjecucionMultiproceso(
+            CASO, parametros(dias=5_000_000, tamano_lote=5_000_000, trabajadores=1))
+        ejecucion.iniciar()
+        fin = time.monotonic() + 1.0
+        while time.monotonic() < fin:
+            ejecucion.avanzar()
+            time.sleep(0.02)
+        ejecucion.cancelar()
+        resultado = ejecucion.esperar()
+        self.assertEqual(resultado.estado, Estado.CANCELADA, resultado.error)
+        k = resultado.total.dias
+        self.assertGreater(k, 0)
+        self.assertEqual(k % 50, 0)  # se detiene justo en una consulta del Event
+        self.assertEqual(sum(t.dias for t in resultado.trabajadores), k)
+        referencia = ejecutar(EjecucionSecuencial, dias=k, tamano_lote=5_000_000)
+        self.assertEqual(resultado.total, referencia.total)
+        for t in resultado.trabajadores:
+            self.assertEqual(t.codigo_salida, 0)
+            self.assertFalse(_esta_vivo(t.pid))
+
+    def test_cancelar_con_dos_trabajadores_no_pierde_jornadas(self):
+        ejecucion = EjecucionMultiproceso(
+            CASO, parametros(dias=5_000_000, tamano_lote=1_000, trabajadores=2))
+        ejecucion.iniciar()
+        fin = time.monotonic() + 1.0
+        while time.monotonic() < fin:
+            ejecucion.avanzar()
+            time.sleep(0.02)
+        ejecucion.cancelar()
+        resultado = ejecucion.esperar()
+        self.assertEqual(resultado.estado, Estado.CANCELADA, resultado.error)
+        # Todo lo que calcularon los trabajadores llegó al consolidado.
+        self.assertEqual(sum(t.dias for t in resultado.trabajadores),
+                         resultado.total.dias)
+        self.assertEqual(resultado.total.entregas_puntuales
+                         + resultado.total.entregas_tardias, 12 * resultado.total.dias)
+        for t in resultado.trabajadores:
+            self.assertEqual(t.codigo_salida, 0)
+            self.assertFalse(_esta_vivo(t.pid))
+
     def test_cancelar_de_inmediato(self):
         for clase in MODOS:
             with self.subTest(clase.modo):

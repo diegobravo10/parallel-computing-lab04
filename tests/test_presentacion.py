@@ -7,7 +7,8 @@ from distribucion.analisis import resumir
 from distribucion.ejecucion import EjecucionSecuencial
 from distribucion.experimentos import COLUMNAS, fila, plan_experimentos
 from distribucion.presentacion import (SIN_DATOS, ComparadorTiempos, clave_configuracion,
-                                       decimal, entero, filas_resultado)
+                                       decimal, describir_configuracion, entero,
+                                       filas_resultado, huella_caso, probabilidad)
 from distribucion.resultados import Estado
 from tests.comun import CASO, PARAMETROS, ejecutar
 
@@ -20,6 +21,13 @@ class PruebasFormato(unittest.TestCase):
         self.assertEqual(decimal(84.8449, 2), "84,84")
         self.assertEqual(decimal(1234.5, 1), "1 234,5")
 
+    def test_probabilidad_sin_redondeo(self):
+        self.assertEqual(probabilidad(0.045), "0,045")
+        self.assertEqual(probabilidad(0.1), "0,10")
+        self.assertEqual(probabilidad(0.0), "0,00")
+        self.assertEqual(probabilidad(1.0), "1,00")
+        self.assertEqual(probabilidad(0.00001), "0,00001")
+
 
 class PruebasFilasResultado(unittest.TestCase):
     def test_completada(self):
@@ -30,6 +38,13 @@ class PruebasFilasResultado(unittest.TestCase):
         self.assertIn("puntuales", filas["Ruta V1"])
         self.assertIn("puntuales", filas["Ruta V2"])
         self.assertRegex(filas["Meta de 95 % de jornadas puntuales"], r"^(Sí|No) la alcanza")
+
+    def test_probabilidad_tal_como_se_ingreso(self):
+        resultado = ejecutar(EjecucionSecuencial, dias=20, probabilidad_incidente=0.045)
+        filas = dict(filas_resultado(resultado, META))
+        self.assertEqual(filas["Probabilidad de incidente"], "0,045")
+        clave = clave_configuracion(resultado.parametros, CASO)
+        self.assertIn("probabilidad 0,045", describir_configuracion(clave))
 
     def test_sin_dias_completados(self):
         resultado = ejecutar(EjecucionSecuencial, dias=10)
@@ -51,9 +66,9 @@ class PruebasComparador(unittest.TestCase):
 
     def test_aceleramiento_y_eficiencia(self):
         comparador = ComparadorTiempos()
-        comparador.registrar(self.paralelo)
-        comparador.registrar(self.secuencial)
-        filas = comparador.filas(clave_configuracion(self.secuencial.parametros))
+        comparador.registrar(self.paralelo, CASO)
+        comparador.registrar(self.secuencial, CASO)
+        filas = comparador.filas(clave_configuracion(self.secuencial.parametros, CASO))
         self.assertEqual([f.trabajadores for f in filas], [0, 2])
         self.assertAlmostEqual(filas[1].aceleramiento, 2.0)
         self.assertAlmostEqual(filas[1].eficiencia, 1.0)
@@ -63,13 +78,33 @@ class PruebasComparador(unittest.TestCase):
     def test_ignora_canceladas_y_otras_configuraciones(self):
         comparador = ComparadorTiempos()
         self.assertFalse(comparador.registrar(replace(self.secuencial,
-                                                      estado=Estado.CANCELADA)))
+                                                      estado=Estado.CANCELADA), CASO))
         otra = replace(self.paralelo, parametros=replace(self.paralelo.parametros, semilla=9))
-        comparador.registrar(otra)
-        clave = clave_configuracion(self.secuencial.parametros)
+        comparador.registrar(otra, CASO)
+        clave = clave_configuracion(self.secuencial.parametros, CASO)
         self.assertEqual(comparador.filas(clave), [])
-        self.assertIsNone(comparador.filas(clave_configuracion(otra.parametros))[0]
+        self.assertIsNone(comparador.filas(clave_configuracion(otra.parametros, CASO))[0]
                           .aceleramiento)
+
+    def test_no_compara_casos_json_distintos(self):
+        """Mismos parámetros, otro JSON: no hay aceleramiento ni eficiencia."""
+        otro_caso = replace(CASO, hora_salida=CASO.hora_salida - 15)
+        self.assertNotEqual(huella_caso(otro_caso), huella_caso(CASO))
+        comparador = ComparadorTiempos()
+        comparador.registrar(self.secuencial, CASO)
+        comparador.registrar(self.paralelo, otro_caso)
+
+        filas_original = comparador.filas(clave_configuracion(self.secuencial.parametros, CASO))
+        self.assertEqual([f.trabajadores for f in filas_original], [0])
+        filas_otro = comparador.filas(clave_configuracion(self.paralelo.parametros, otro_caso))
+        self.assertEqual([f.trabajadores for f in filas_otro], [2])
+        self.assertIsNone(filas_otro[0].aceleramiento)
+        self.assertIsNone(filas_otro[0].eficiencia)
+
+    def test_mismo_contenido_misma_huella(self):
+        copia = replace(CASO)
+        self.assertIsNot(copia, CASO)
+        self.assertEqual(huella_caso(copia), huella_caso(CASO))
 
 
 class PruebasExperimentos(unittest.TestCase):

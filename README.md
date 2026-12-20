@@ -38,7 +38,8 @@ python -m distribucion.gui
 4. Pestañas:
    - **Resultados**: indicadores de la sección 5 y la evaluación de la meta del 95 %.
    - **Comparación de tiempos**: S = Ts/Tp y E = S/p entre ejecuciones completadas con la
-     misma configuración (N, semilla, lote, probabilidad y demora).
+     misma configuración: el mismo caso (huella del contenido del JSON), N, semilla, lote,
+     probabilidad y demora. Ejecuciones con JSON distintos nunca se comparan.
    - **Historial**: todas las ejecuciones de la sesión.
 
 Cerrar la ventana durante una ejecución cancela, espera a que los trabajadores salgan y libera
@@ -61,7 +62,9 @@ Ctrl+C cancela y muestra el avance.
 ## Experimentos (sección 8)
 
 Las 18 mediciones se toman **desde la aplicación con GUI**: con el botón **Ejecutar los 18
-experimentos**, o de forma desatendida (la ventana se abre, corre todo y se cierra):
+experimentos**, o de forma desatendida (la ventana se abre, corre todo y se cierra).
+Siempre usan el caso original `caso_distribucion.json`: si hay otro caso cargado, la GUI avisa
+que los experimentos oficiales requieren el original y no mide nada.
 
 ```
 python -m distribucion.gui --experimentos
@@ -139,7 +142,7 @@ supuestos del modelo.
 python -m unittest
 ```
 
-Son 55 pruebas, que tardan unos 30 s. Las de la GUI abren una ventana oculta de Tkinter.
+Son 64 pruebas, que tardan unos 30 s. Las de la GUI abren una ventana oculta de Tkinter.
 
 | Validación de la guía (sección 7) | Prueba |
 |---|---|
@@ -147,7 +150,7 @@ Son 55 pruebas, que tardan unos 30 s. Las de la GUI abren una ventana oculta de 
 | 2. Secuencial frente a 1 y 2 trabajadores | `PruebasEquivalencia` en `tests/test_ejecucion.py` y las 18 corridas del CSV |
 | 3. 23 días en lotes de 10 | `test_23_dias_en_lotes_de_10` |
 | 4. Probabilidades 0 y 1 | `test_probabilidades_extremas`, `test_probabilidades_0_y_1` |
-| 4. Cancelación durante una ejecución | `PruebasCancelacion` y `test_cancelar_multiproceso_sin_congelar` (GUI) |
+| 4. Cancelación durante una ejecución | `PruebasCancelacion` (incluye `test_cancelar_conserva_todas_las_jornadas_completas`) y `test_cancelar_multiproceso_sin_congelar` (GUI) |
 | 4. Entrada inválida | `tests/test_configuracion.py` y `test_entradas_invalidas`, `test_json_ausente_e_invalido` (GUI) |
 | 4. Cierre de la aplicación con trabajadores activos | `test_cerrar_ventana_con_trabajadores_activos` (GUI): comprueba con `tasklist` que los PID ya no existen |
 

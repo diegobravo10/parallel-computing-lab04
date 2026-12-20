@@ -323,8 +323,8 @@ class Aplicacion:
         meta = self._caso.meta_jornadas_puntuales
         self._llenar(self.tabla_resultado, filas_resultado(resultado, meta))
         self._agregar_historial(resultado)
-        self.comparador.registrar(resultado)
-        self._mostrar_comparacion(clave_configuracion(resultado.parametros))
+        self.comparador.registrar(resultado, self._caso)
+        self._mostrar_comparacion(clave_configuracion(resultado.parametros, self._caso))
 
         if resultado.estado is Estado.FALLIDA:
             self._avisar("La ejecución falló", resultado.error or "Causa desconocida.")
@@ -350,6 +350,15 @@ class Aplicacion:
                               confirmar: bool = True,
                               salir_al_terminar: bool = False) -> bool:
         if self.ocupada or self._cerrando:
+            return False
+        if not _es_caso_original(self.ruta_caso):
+            self._avisar("Experimentos", (
+                f"El caso cargado es «{self.ruta_caso.name}». Los 18 experimentos "
+                f"oficiales deben realizarse con el caso original "
+                f"«{JSON_INICIAL.name}» (sección 8 de la guía).\n\n"
+                "Abra el caso original y vuelva a intentarlo."))
+            if salir_al_terminar:
+                self.cerrar()
             return False
         try:
             _, base = cargar_caso(self.ruta_caso)
@@ -465,6 +474,13 @@ class Aplicacion:
             mostrar(titulo, mensaje, parent=self.raiz)
         elif self.imprimir_avisos:
             print(f"{titulo}: {mensaje}", file=sys.stderr if error else sys.stdout)
+
+
+def _es_caso_original(ruta) -> bool:
+    try:
+        return Path(ruta).resolve().samefile(JSON_INICIAL)
+    except OSError:
+        return False
 
 
 def main(argv=None) -> None:

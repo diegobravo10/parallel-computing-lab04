@@ -147,9 +147,15 @@ sequenceDiagram
    en cada jornada hacía que los trabajadores se esperaran entre sí. En una medición por consola
    con N = 100 000, 2 trabajadores tardaban unos 6,3 s consultando en cada jornada y 3,3 s
    consultando cada 50. 50 jornadas son unos 2 ms de cálculo, así que la cancelación sigue
-   siendo inmediata y se conservan todas las jornadas completas.
+   siendo inmediata y se conservan todas las jornadas completas. La consulta ocurre siempre
+   entre jornadas, nunca a mitad de una. `test_cancelar_conserva_todas_las_jornadas_completas`
+   comprueba que el resultado cancelado es idéntico a simular en secuencial los k días
+   completados, y que no queda ningún proceso vivo.
 8. **La GUI no usa hilos.** Llama a `avanzar()` con `after()`; las comparaciones de tiempo
-   solo aceptan ejecuciones completadas con igual N, semilla, lote, probabilidad y demora.
+   solo aceptan ejecuciones completadas con el mismo caso (huella SHA-256 del contenido del
+   JSON), N, semilla, lote, probabilidad y demora. Con otro JSON se simula otro problema, así
+   que no se calcula S ni E entre ellos. Los 18 experimentos se rechazan si el caso cargado no
+   es `caso_distribucion.json`.
 9. **Los experimentos se lanzan desde la GUI.** Así la medición corresponde a la aplicación
    con GUI, como pide la guía, y se intercalan los modos en cada repetición para que una
    perturbación pasajera del equipo no afecte solo a uno.
